@@ -184,8 +184,8 @@ AsyncAPI document.
 
 ## Evals
 
-`EVALS.md` records the harness evaluations (`tools/harness_eval.py`,
-`tools/harness_eval2.py`): agent runs against inventory-storage and
+`EVALS.md` records the harness evaluations (run with warehouse-harness-template's
+`tools/harness_eval.py` and `tools/harness_eval2.py`): agent runs against inventory-storage and
 fulfillment-execution comparing guided and unguided agents. They are not
 tests of this service and do not run in CI.
 

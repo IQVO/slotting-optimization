@@ -29,11 +29,10 @@ domain code, no `cmd/`, no `apis/openapi.yaml`.
 - `scripts/coverage-quality.py` — the drift job's "high line-coverage but
   a surviving mutant" detector, verbatim from inventory-storage (this
   script's logic is package-path-agnostic).
-- `scripts/new-service.sh` — instantiation script. See its header comment.
 - `HARNESS.md` — the manifest: every sensor's purpose/cost/lifecycle
   position, and the real incident behind every fitness test.
 - `templates/cloudevents/*.go.tmpl` — the fleet reference CloudEvents 1.0
-  helper + tests, generated into Kafka services by `new-service.sh`.
+  helper + tests, generated into Kafka services by the template's `new-service.sh`.
 
 ## Events: CloudEvents 1.0 is MANDATORY
 
