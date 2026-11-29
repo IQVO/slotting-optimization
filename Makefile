@@ -1,4 +1,4 @@
-# Makefile — the local quality gate template (warehouse-harness-template v2).
+# Makefile — slotting-optimization's local quality gate (instantiated from warehouse-harness-template).
 #
 # Every target below mirrors a sensor in .github/workflows/ci.yml, so the
 # same feedback CI gives you post-push is available locally, pre-commit.
