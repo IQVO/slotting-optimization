@@ -62,6 +62,7 @@ func TestGetSlotPlan_WithoutLedgerOmitsExecution(t *testing.T) {
 	session := connectSession(t, depsFor(h.generate.Plans, h.demand, "SITE-1"))
 	res := call(t, session, "get_slot_plan", map[string]any{"plan_id": id})
 	sc, isMap := res.StructuredContent.(map[string]any)
+	sc = plainJSON(sc) // numbers as float64 (go-sdk 1.9)
 	if res.IsError || !isMap {
 		t.Fatalf("get_slot_plan = %#v", res)
 	}
