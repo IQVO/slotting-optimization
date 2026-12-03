@@ -159,7 +159,7 @@ func assertSeededReads(t *testing.T, session *sdk.ClientSession, planID string) 
 		if err != nil || res.IsError {
 			t.Fatalf("%s: err=%v res=%+v", name, err, res)
 		}
-		return res.StructuredContent.(map[string]any)
+		return plainJSON(res.StructuredContent.(map[string]any))
 	}
 	skus := func(m map[string]any, list string) []string {
 		var out []string
