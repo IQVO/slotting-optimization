@@ -363,7 +363,7 @@ npm run lint      # oxlint
 
 Standalone dev calls the API directly at `http://localhost:8080`, so start
 `cmd/api` with `CORS_ALLOWED_ORIGINS=http://localhost:5194`. Against the
-kind cluster's Kong instead, the remote reads the API origin at runtime from
+k3s cluster's Kong instead, the remote reads the API origin at runtime from
 the console's `/config.json` (`window.__WAREHOUSE_CONFIG__.apiOrigin`), so
 it calls `http://localhost:8000/api/slotting-optimization` when served by
 the console shell — nothing is baked in at build time. In the cluster the

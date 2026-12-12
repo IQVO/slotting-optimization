@@ -121,7 +121,7 @@ console's origin to `CORS_ALLOWED_ORIGINS`.
 | `400 invalid-report-range` | `from` / `to` not RFC 3339, `from` not before `to`, or more than 366 days | the `detail` | fix the range (omit both for the last 30 days) |
 | `400 invalid-report-granularity` | `granularity` other than `day` | | omit it or send `day` |
 | `500 report-store-error` | the analytical query failed (database down, `statement_timeout = 15s` reached) | the `report query failed` ERROR line | fix the database or shorten the range |
-| `GET http://localhost:8000/api/slotting-optimization/reports/...` is `404` in the kind cluster | the chart renders no Kong route for the reports Service; the request reaches `cmd/api`, which has no `/reports` route | `kubectl get httproute -n warehouse-systems` | read the reports in-cluster (`port-forward svc/slotting-optimization-reports 8092:80`); a route needs a chart change |
+| `GET http://localhost:8000/api/slotting-optimization/reports/...` is `404` in the k3s cluster | the chart renders no Kong route for the reports Service; the request reaches `cmd/api`, which has no `/reports` route | `kubectl get httproute -n warehouse-systems` | read the reports in-cluster (`port-forward svc/slotting-optimization-reports 8092:80`); a route needs a chart change |
 | Plans generated before the analytics stream existed have no approval latency | ADR 0006: a plan is only visible from the events the topic still holds | `slot_plan_facts.generated_at IS NULL` | expected |
 
 ## What does not exist
