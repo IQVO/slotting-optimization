@@ -47,7 +47,7 @@ dependencies (Postgres on `localhost:55432`, a single-node Kafka on
 
 ```bash
 docker compose up -d --wait
-# port 9092 taken (the kind cluster publishes its broker there)?
+# port 9092 taken (the k3s cluster publishes its broker there)?
 #   KAFKA_HOST_PORT=19092 docker compose up -d --wait   and KAFKA_BROKERS=localhost:19092
 
 go build -o bin/slotting-api ./cmd/api
@@ -207,7 +207,7 @@ not captured from a run on this page; the response shapes come from
 
 ## Fill the copies from the producers' topics
 
-The fleet runs **one** Kafka broker inside the kind cluster, exposed on
+The fleet runs **one** Kafka broker inside the k3s cluster, exposed on
 `localhost:9092` through its external access listener. To read the producers'
 real topics instead of the compose broker, point `KAFKA_BROKERS` at it (the
 cluster's broker is shared: keep the `*-local` group ids). `readerConfig`
