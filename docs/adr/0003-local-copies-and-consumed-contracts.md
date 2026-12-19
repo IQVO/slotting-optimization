@@ -28,6 +28,12 @@ producer's `apis/asyncapi.yaml` on `origin/develop` on 2026-10-08.
 | `warehouse.facility.events` | `com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered` | `locationCode` | `locationCode, aisleId, zoneId, locationType, role? (absent = Storage), maxWeightKg, maxVolumeM3` |
 | `warehouse.facility.events` | `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned` | `locationCode` | `locationCode` |
 
+A `LocationSlotRegistered` with a negative `maxWeightKg`/`maxVolumeM3`, or one
+above 1e9 kg / 1e6 m3 (`planning.MaxSlotWeightKg` / `MaxSlotVolumeM3`; the case
+count of a CASE face is a float-to-int64 conversion that would overflow), is
+invalid: it is acknowledged, logged and not applied, like any other payload that
+can never be applied. The planner refuses such a slot too (`ErrInvalidSlot`).
+
 Every other type on those topics is ignored. Facility-layout `data` also
 carries `eventName`, `eventType` and `occurredAt`; they are decoded and
 ignored. A message that is not a valid CloudEvent is logged at WARN and

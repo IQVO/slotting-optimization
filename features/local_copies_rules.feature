@@ -276,6 +276,8 @@ Feature: The local copies of demand, product and layout facts
       | LocationSlotRegistered | {"locationCode":"A-01","zoneId":"Z-FWD","locationType":"ShelfBin","maxWeightKg":-1,"maxVolumeM3":0}                  |
       | LocationSlotRegistered | {"locationCode":"A-01","zoneId":"Z-FWD","locationType":"ShelfBin","maxWeightKg":0,"maxVolumeM3":-0.5}               |
       | LocationSlotRegistered | {"locationCode":"A-01","zoneId":"","locationType":"ShelfBin","maxWeightKg":40,"maxVolumeM3":0.5}                     |
+      | LocationSlotRegistered | {"locationCode":"A-01","zoneId":"Z-FWD","locationType":"ShelfBin","maxWeightKg":1e300,"maxVolumeM3":0.5}               |
+      | LocationSlotRegistered | {"locationCode":"A-01","zoneId":"Z-FWD","locationType":"ShelfBin","maxWeightKg":40,"maxVolumeM3":1e300}                |
       | LocationGeometryUpdated | {"locationCode":"A-01","x":4,"y":9}                                                                                  |
 
   Scenario: A zone registered again replaces the zone: its hazmat flag and temperature follow the latest event

@@ -14,13 +14,32 @@ import (
 	"github.com/claudioed/slotting-optimization/internal/domain/slotplan"
 )
 
+// The largest slot capacities a plan accepts. casesCapacity converts a float
+// to int64 (volume m3 x 1e9 mm3 per m3 over the case volume in mm3, at least
+// 1), and a conversion of a float above the int64 range is implementation
+// defined (MaxInt64 on arm64, a negative number on amd64). At most
+// MaxSlotVolumeM3 x 1e9 = 1e15 cases (weight: 1e12) keeps the count an exact
+// integer below 2^53, which JSON clients read back unchanged. A real slot is a
+// few cubic metres; a larger one is a data error, not a bigger face.
+const (
+	MaxSlotVolumeM3 = 1e6
+	MaxSlotWeightKg = 1e9
+)
+
+// capacityWithinBounds reports whether a slot's capacities are acceptable:
+// not NaN and at most the bounds above. A negative capacity still passes (the
+// slot holds nothing; the layout consumer refuses it at the door).
+func capacityWithinBounds(s Slot) bool {
+	return s.MaxVolumeM3 <= MaxSlotVolumeM3 && s.MaxWeightKg <= MaxSlotWeightKg
+}
+
 // Errors returned by Plan for input that cannot be planned.
 var (
 	ErrNoRankingPolicy   = errors.New("planning: a slot ranking policy is required")
 	ErrInvalidParameters = errors.New("planning: class thresholds must satisfy 0 < A <= B <= 100")
 	ErrInvalidVelocity   = errors.New("planning: picks and units must not be negative and the sku must not be empty")
 	ErrDuplicateVelocity = errors.New("planning: a sku appears twice in the velocities")
-	ErrInvalidSlot       = errors.New("planning: a slot needs a code")
+	ErrInvalidSlot       = errors.New("planning: a slot needs a code and a capacity within the bounds (at most 1e9 kg and 1e6 m3, finite)")
 	ErrDuplicateSlot     = errors.New("planning: a slot code appears twice")
 	ErrRankingContract   = errors.New("planning: the ranking policy must return each given slot exactly once")
 )
@@ -110,7 +129,7 @@ func validate(in Input) error {
 	}
 	seenSlot := make(map[slotplan.SlotCode]struct{}, len(in.Slots))
 	for _, s := range in.Slots {
-		if s.Code == "" {
+		if s.Code == "" || !capacityWithinBounds(s) {
 			return ErrInvalidSlot
 		}
 		if _, dup := seenSlot[s.Code]; dup {

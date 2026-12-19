@@ -3,6 +3,7 @@ package usecases_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -290,6 +291,11 @@ func TestLayoutConsumersValidationAndFailures(t *testing.T) {
 	for name, s := range map[string]usecases.SlotChange{
 		"bad code": {ZoneID: "z"}, "no zone": {LocationCode: "L"},
 		"negative weight": {LocationCode: "L", ZoneID: "z", MaxWeightKg: -1}, "negative volume": {LocationCode: "L", ZoneID: "z", MaxVolumeM3: -1},
+		// A capacity casesCapacity cannot count in an int64 (PBT.md observation, fixed).
+		"absurd volume": {LocationCode: "L", ZoneID: "z", MaxVolumeM3: 1e300}, "absurd weight": {LocationCode: "L", ZoneID: "z", MaxWeightKg: 1e300},
+		"volume above the bound": {LocationCode: "L", ZoneID: "z", MaxVolumeM3: math.Nextafter(planning.MaxSlotVolumeM3, math.Inf(1))},
+		"weight above the bound": {LocationCode: "L", ZoneID: "z", MaxWeightKg: math.Nextafter(planning.MaxSlotWeightKg, math.Inf(1))},
+		"infinite volume":        {LocationCode: "L", ZoneID: "z", MaxVolumeM3: math.Inf(1)}, "NaN weight": {LocationCode: "L", ZoneID: "z", MaxWeightKg: math.NaN()},
 	} {
 		if _, err := reg.Handle(ctx, "e", s); !errors.Is(err, usecases.ErrInvalidEvent) {
 			t.Fatalf("slot %s: err = %v", name, err)
