@@ -87,3 +87,5 @@
 ## Mutation check
 
 Each property and fuzz target was checked by breaking the code under test (41 mutants: lifecycle guards, token and pack-level rules, planner eligibility, stickiness and class boundaries, pagination, consumer error classification, decoders); every mutant fails at least one test.
+
+- cloudevents.Decode tolerates member order and numbers beyond float64 inside `data` (harness-template decision 0003): the SDK failed the envelope, dropped the members after `data` or cut `data` short, so a valid event was rejected as not-a-CloudEvent. `cloudevents_order_test.go` pins it.
