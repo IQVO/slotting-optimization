@@ -529,7 +529,7 @@ func TestPlanMovesAreTheDiffAgainstPreviousProp(t *testing.T) {
 }
 
 // TestPlanRefusesExactlyTheInvalidInputsProp: thresholds outside 1 <= A <= B <= 100, negative or empty demand,
-// duplicate SKUs or slot codes and an empty slot code are refused with their own error and an empty result;
+// duplicate SKUs or slot codes, an empty slot code and a slot capacity that is NaN or above the bounds are refused with their own error and an empty result;
 // every other input is planned.
 func TestPlanRefusesExactlyTheInvalidInputsProp(t *testing.T) {
 	pl := propPlanner(t)
@@ -546,7 +546,14 @@ func TestPlanRefusesExactlyTheInvalidInputsProp(t *testing.T) {
 		}
 		codes := rapid.SampledFrom([]slotplan.SlotCode{"L1", "L2", ""})
 		for i, n := 0, rapid.IntRange(0, 3).Draw(t, "slots"); i < n; i++ {
-			in.Slots = append(in.Slots, planning.Slot{Code: codes.Draw(t, "code"), MaxWeightKg: 10, MaxVolumeM3: 1})
+			s := planning.Slot{Code: codes.Draw(t, "code"), MaxWeightKg: 10, MaxVolumeM3: 1}
+			if rapid.IntRange(0, 5).Draw(t, "absurd capacity") == 0 { // beyond what casesCapacity can count
+				s.MaxVolumeM3 = rapid.SampledFrom([]float64{1e300, math.Inf(1), math.NaN(), math.Nextafter(planning.MaxSlotVolumeM3, math.Inf(1))}).Draw(t, "volume")
+				if rapid.Bool().Draw(t, "weight instead") {
+					s.MaxVolumeM3, s.MaxWeightKg = 1, rapid.SampledFrom([]float64{1e300, math.Inf(1), math.NaN(), math.Nextafter(planning.MaxSlotWeightKg, math.Inf(1))}).Draw(t, "weight")
+				}
+			}
+			in.Slots = append(in.Slots, s)
 		}
 		want := propExpectedError(in)
 		res, err := pl.Plan(in)
@@ -577,7 +584,7 @@ func propExpectedError(in planning.Input) error {
 	}
 	codes := map[slotplan.SlotCode]bool{}
 	for _, s := range in.Slots {
-		if s.Code == "" {
+		if s.Code == "" || !(s.MaxVolumeM3 <= planning.MaxSlotVolumeM3) || !(s.MaxWeightKg <= planning.MaxSlotWeightKg) {
 			return planning.ErrInvalidSlot
 		}
 		if codes[s.Code] {
