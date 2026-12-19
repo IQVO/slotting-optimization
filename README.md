@@ -379,7 +379,7 @@ bundle behind warehouse-infra's Nginx web gateway at
 make check        # fmt, vet, build, lint, tests
 make check-all    # check + coverage gate, arch tests, BDD
 make integration  # testcontainers Postgres/Kafka tests (needs Docker)
-make mutation     # gremlins on internal/domain/slotplan and internal/domain/planning
+make mutation     # gremlins once per MUTATION_FAST_PKGS package: slotplan, packlevel, planning
 make vuln         # govulncheck ./...
 ```
 
@@ -399,8 +399,8 @@ target.
   reuse), MCP and A2A wiring, and the end-to-end analytics path (ADR 0006).
 - **Architecture fitness**: `internal/architecture` (`make arch-test`, CI
   `arch-test`).
-- **Mutation**: gremlins over the two domain packages — `mutation-fast` on
-  every push/PR, the exhaustive `mutation` run on schedule.
+- **Mutation**: gremlins once per domain package (`slotplan`, `packlevel`, `planning`)
+  — `mutation-fast` on every push/PR, the exhaustive `mutation` run on schedule.
 - **Web**: the remote has its own vitest suite (CI job `web`).
 
 CI (`.github/workflows/ci.yml`) runs on every push and PR: `lint`,
