@@ -41,7 +41,7 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `chart-tests` (chart wiring tests, hash-pinned PyYAML) | maintainability | computational | PR | yes | seconds |
 | `guide-lint` (guide_lint.py + hook/red-issue unit tests) | maintainability | computational | PR | no (job is continue-on-error) | seconds |
 | `integration` (testcontainers) | behaviour | computational | PR | yes | minutes |
-| `mutation-fast` (gremlins, slotplan + planning) | maintainability | computational | PR | yes | ~1 min |
+| `mutation-fast` (gremlins, `make mutation`: slotplan + packlevel + planning, each gated) | maintainability | computational | PR | yes | ~4 min |
 | `mutation` (gremlins, full domain) | maintainability | computational | weekly schedule | no (advisory report) | tens of minutes |
 | `prop-fuzz` (rapid properties at 1000 checks + every `Fuzz*` for 10s) | behaviour | computational | PR | yes | ~1-3 min |
 | `fuzz-nightly` (every `Fuzz*` for 5 min) | behaviour | computational | daily schedule | no (opens the `harness:red` issue) | up to 2 h |
