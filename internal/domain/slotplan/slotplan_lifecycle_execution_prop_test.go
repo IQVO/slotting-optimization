@@ -102,6 +102,15 @@ func lcLabel(prefix string, why slotplan.UnmatchedReason) string {
 // matchRef: the ref names the targeted move most of the time, else a neighbour or a position out of range.
 func (h *lcHarness) matchRef(t *rapid.T) {
 	rel, target := h.drawRelocation(t)
+	if target >= 0 && rapid.IntRange(0, 4).Draw(t, "foreign sku") == 0 {
+		// The ref names the targeted move but the fact carries another SKU: without this draw the sku-mismatch
+		// refusal needed a stray seq landing on a move of another SKU, and the coverage twin missed it in CI.
+		r, err := slotplan.NewRelocation(rel.ID, string(rel.Site), "SKU-Z", string(rel.FromBin), string(rel.ToBin), rel.Quantity, rel.At)
+		if err != nil {
+			t.Fatalf("NewRelocation of a well-formed fact: %v", err)
+		}
+		rel = r
+	}
 	seq := target
 	if seq < 0 || rapid.IntRange(0, 3).Draw(t, "other seq") == 0 {
 		seq = rapid.IntRange(-1, len(h.pr.wantMs)+1).Draw(t, "seq")
