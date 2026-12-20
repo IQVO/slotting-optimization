@@ -327,6 +327,12 @@ func (uc *ApplyLocationSlotRegistered) Handle(ctx context.Context, eventID strin
 	if c.MaxWeightKg < 0 || c.MaxVolumeM3 < 0 {
 		return "", invalid(errors.New("capacity must not be negative"))
 	}
+	// The planner refuses a slot beyond these bounds (planning.ErrInvalidSlot);
+	// refuse it here, at the door, with the same validation error as a negative
+	// capacity. NaN fails the comparison too.
+	if !(c.MaxWeightKg <= planning.MaxSlotWeightKg) || !(c.MaxVolumeM3 <= planning.MaxSlotVolumeM3) {
+		return "", invalid(fmt.Errorf("capacity must not exceed %g kg and %g m3", planning.MaxSlotWeightKg, planning.MaxSlotVolumeM3))
+	}
 	role := c.Role
 	if role == "" {
 		role = repository.RoleStorage
