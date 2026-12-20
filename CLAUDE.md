@@ -46,8 +46,9 @@ ADR 0015).
    At most ONE Approved plan per site: approving supersedes the previous one
    in the same unit of work, backed by a partial unique index.
 6. **The planner is pure**: no I/O, no clock reads, same input in any order
-   gives the same output. `internal/domain/slotplan` and
-   `internal/domain/planning` are under the blocking mutation gate; write
+   gives the same output. `internal/domain/slotplan`,
+   `internal/domain/packlevel` and `internal/domain/planning` are under the
+   blocking mutation gate; write
    decision logic as `if` chains with early returns (gremlins under-reports
    tagless `switch`).
 7. **Every POST is behind the `Idempotency-Key` middleware** (ADR 0014,
@@ -74,7 +75,7 @@ make check-fast    # fmt-check + vet + arch-test + tests of changed packages: ru
 make check         # fmt-check vet build lint test
 make check-all     # check + coverage (90% gate on domain+application+analytics) + arch-test + bdd
 make integration   # real Postgres/Kafka via testcontainers (needs Docker)
-make mutation      # gremlins on slotplan and planning (CI job mutation-fast, blocking)
+make mutation      # gremlins on slotplan, packlevel and planning, one run each (CI job mutation-fast, blocking)
 make mutation-full # gremlins on internal/domain (CI job mutation, weekly)
 make vuln          # govulncheck
 make guide-lint    # these guides: skills load, references resolve, context budget
