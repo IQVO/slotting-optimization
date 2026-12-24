@@ -1,6 +1,8 @@
 package planning
 
 import (
+	"errors"
+	"math"
 	"testing"
 
 	"github.com/claudioed/slotting-optimization/internal/domain/slotplan"
@@ -222,5 +224,43 @@ func TestPickedInWholeCasesAcceptsAGcdOfOne(t *testing.T) {
 	}
 	if p.pickedInWholeCases(0) {
 		t.Fatal("no positive line is never CASE-pick material")
+	}
+}
+
+// casesCapacity converts a float to int64; a slot beyond the capacity bounds (or a
+// NaN one) would overflow it (MaxInt64 on arm64, a negative count on amd64), so the
+// plan is refused with ErrInvalidSlot, and a slot AT the bounds is counted exactly
+// (PBT.md observation, fixed).
+func TestAbsurdSlotCapacityIsRefusedNotConverted(t *testing.T) {
+	in := func(s Slot) Input {
+		return Input{
+			Params:       DefaultParameters(),
+			Velocities:   []SkuVelocity{vel("S", 10, 120)},
+			Profiles:     map[slotplan.SKU]Profile{"S": caseProf()},
+			Slots:        []Slot{s},
+			LineUnitsGCD: map[slotplan.SKU]int64{"S": 12},
+		}
+	}
+	for name, s := range map[string]Slot{
+		"volume 1e300":     caseFace("C", 1e300, 100),
+		"weight 1e300":     caseFace("C", 0.1, 1e300),
+		"volume +Inf":      caseFace("C", math.Inf(1), 100),
+		"weight +Inf":      caseFace("C", 0.1, math.Inf(1)),
+		"volume NaN":       caseFace("C", math.NaN(), 100),
+		"weight NaN":       caseFace("C", 0.1, math.NaN()),
+		"volume over":      caseFace("C", math.Nextafter(MaxSlotVolumeM3, math.Inf(1)), 100),
+		"weight over":      caseFace("C", 0.1, math.Nextafter(MaxSlotWeightKg, math.Inf(1))),
+		"each face absurd": {Code: "E", ZoneCode: "FWD", TemperatureClass: Ambient, MaxWeightKg: 1e300, MaxVolumeM3: 1},
+	} {
+		res, err := planner(t).Plan(in(s))
+		if !errors.Is(err, ErrInvalidSlot) || len(res.Assignments) != 0 {
+			t.Errorf("%s: Plan = %+v, %v; want ErrInvalidSlot and no assignment", name, res, err)
+		}
+	}
+	// At the bounds the count is exact and positive: 1e6 m3 / 24 L = 41_666_666 whole cases by
+	// volume, 1e9 kg / 6.5 kg = 153_846_153 by weight; the volume is the tighter.
+	got := assignmentOf(t, mustPlan(t, in(caseFace("C", MaxSlotVolumeM3, MaxSlotWeightKg))), "S")
+	if got.CasesCapacity != 41_666_666 {
+		t.Fatalf("CasesCapacity at the bounds = %d, want 41666666", got.CasesCapacity)
 	}
 }

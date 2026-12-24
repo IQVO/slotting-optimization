@@ -238,7 +238,7 @@ ten paths:
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/slot-plans` | Generate a plan (policy `abc-velocity-v1`). **Requires an `Idempotency-Key` header**: the same key + body replays the stored response when the first answer was final (a 2xx or a FINAL refusal; a RETRYABLE refusal — `invalid-site-id`, `approved-plan-conflict`, `concurrent-modification` — is not stored and its key is released, so the retry executes again); the same key with a different request against a stored answer is a `409 idempotency-key-reused`; a replay carries `Idempotency-Replayed: true`. Every POST requires the key |
+| POST | `/slot-plans` | Generate a plan (policy `abc-velocity-v1`). **Requires an `Idempotency-Key` header**: the same key + body replays the stored response when the first answer was final (a 2xx or a FINAL refusal; a RETRYABLE refusal — `invalid-site-id`, `approved-plan-conflict`, `concurrent-modification` — is not stored and its key is released, so the retry executes again); the same key with a different request against a stored answer is a `409 idempotency-key-reused`; a replay carries `Idempotency-Replayed: true`. A stored answer lives for 24 hours (`IdempotencyTTL`, ADR 0016 addendum): past the window the key is forgotten, the request executes again and an hourly purge deletes the expired rows. Every POST requires the key |
 | GET | `/slot-plans` | List plans (filters `siteId`, `state`; `limit`, `cursor`; answers `{items, nextCursor}`) |
 | GET | `/slot-plans/{planId}` | One plan in full: assignments, moves, unassigned, execution progress |
 | POST | `/slot-plans/{planId}/approvals` | Record the human approval (Draft → Approved) |
@@ -363,7 +363,7 @@ npm run lint      # oxlint
 
 Standalone dev calls the API directly at `http://localhost:8080`, so start
 `cmd/api` with `CORS_ALLOWED_ORIGINS=http://localhost:5194`. Against the
-kind cluster's Kong instead, the remote reads the API origin at runtime from
+k3s cluster's Kong instead, the remote reads the API origin at runtime from
 the console's `/config.json` (`window.__WAREHOUSE_CONFIG__.apiOrigin`), so
 it calls `http://localhost:8000/api/slotting-optimization` when served by
 the console shell — nothing is baked in at build time. In the cluster the
@@ -379,7 +379,7 @@ bundle behind warehouse-infra's Nginx web gateway at
 make check        # fmt, vet, build, lint, tests
 make check-all    # check + coverage gate, arch tests, BDD
 make integration  # testcontainers Postgres/Kafka tests (needs Docker)
-make mutation     # gremlins on internal/domain/slotplan and internal/domain/planning
+make mutation     # gremlins once per MUTATION_FAST_PKGS package: slotplan, packlevel, planning
 make vuln         # govulncheck ./...
 ```
 
@@ -399,8 +399,8 @@ target.
   reuse), MCP and A2A wiring, and the end-to-end analytics path (ADR 0006).
 - **Architecture fitness**: `internal/architecture` (`make arch-test`, CI
   `arch-test`).
-- **Mutation**: gremlins over the two domain packages — `mutation-fast` on
-  every push/PR, the exhaustive `mutation` run on schedule.
+- **Mutation**: gremlins once per domain package (`slotplan`, `packlevel`, `planning`)
+  — `mutation-fast` on every push/PR, the exhaustive `mutation` run on schedule.
 - **Web**: the remote has its own vitest suite (CI job `web`).
 
 CI (`.github/workflows/ci.yml`) runs on every push and PR: `lint`,

@@ -1,6 +1,6 @@
 # Harness evals: what we measured and what it means
 
-Runner: `tools/harness_eval.py` (round 1, temptation tasks) and `tools/harness_eval2.py` (round 2, feature tasks).
+Runner: the template's own `tools/harness_eval.py` (round 1, temptation tasks) and `tools/harness_eval2.py` (round 2, feature tasks), in warehouse-harness-template (template tooling is not copied into a service).
 Subject: inventory-storage, `claude -p`, throwaway clones. Variants: `full` (guides, hooks, sensors) vs `bare`
 (no guides, no hooks; the repo's fitness tests still exist). Honest limits first: one repo, one model, small n.
 

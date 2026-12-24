@@ -19,11 +19,11 @@ tooling does not exist yet the page says so.
 | Web remote | `web/` is the Module Federation remote `slotting_mfe` (exposes `./App`, mounted by warehouse-console on `/slotting/*`). It has its own image, built from `web/Dockerfile` (nginx-unprivileged on `8080`), and the chart's `frontend` component serves it; see [Frontend image](#frontend-image-web-remote) |
 | Container image | built from the repository's `Dockerfile`; the `docker-publish` job of `.github/workflows/ci.yml` pushes `ghcr.io/iqvo/slotting-optimization:{latest,<short-sha>}` on a push to `main` |
 | Helm chart | `charts/slotting-optimization`: the api Deployment (always), the mcp Deployment, Service and Kong route (`mcp.enabled`, `mcp.route.enabled`, off by default), the projector Deployment (no Service) and the reports Deployment + Service `<fullname>-reports:80` (`analytics.enabled`, off by default), the web remote (`frontend.enabled`, off by default), an optional HPA for the api, ingress or Gateway API route. The api Deployment renders every variable `cmd/api` reads as explicit `env` and also mounts the chart ConfigMap with `envFrom` (explicit `env` wins); `tests/render_test.sh` (CI job `chart-tests`) fails when a variable a binary reads is not rendered into its Deployment, when the mount disappears, when the ConfigMap carries a key no binary reads, or when the analytics components render while `analytics.enabled` is false. The `release` job packages and pushes the chart. |
-| Deployment in the kind cluster | warehouse-infra (`origin/develop`): `terraform/apps.yaml` registers `slotting-optimization` (`kind: service`, `database: true`, `analytics: true`, no `frontend_remote`) and `helm-values/slotting-optimization.yaml` sets the five consumer groups, `kafka.enabled: true`, `mcp.enabled: true` with `mcp.route` on, `analytics.enabled: true` (`existingSecret: slotting-optimization-analytics-db`, group `slotting-optimization-analytics`) and `gatewayApi` on. So api, mcp, projector and reports are deployed; the web remote is not. |
+| Deployment in the k3s cluster | warehouse-infra (`origin/develop`): `terraform/apps.yaml` registers `slotting-optimization` (`kind: service`, `database: true`, `analytics: true`, no `frontend_remote`) and `helm-values/slotting-optimization.yaml` sets the five consumer groups, `kafka.enabled: true`, `mcp.enabled: true` with `mcp.route` on, `analytics.enabled: true` (`existingSecret: slotting-optimization-analytics-db`, group `slotting-optimization-analytics`) and `gatewayApi` on. So api, mcp, projector and reports are deployed; the web remote is not. |
 | Edge routes | Kong `:8000`: `/api/slotting-optimization` (the api, the chart's `gatewayApi` HTTPRoute, prefix stripped) and `/api/mcp/slotting-optimization` (rewritten to `/mcp`). The chart renders no route for the reports Service, so `/api/slotting-optimization/reports/...` reaches `cmd/api`, which has no `/reports` route (404). |
 | Auth | none, by fleet decision (REST and MCP are unauthenticated; `TestNoAuthMiddlewareReintroduced`) |
 
-Outside the kind cluster the service runs from source, a locally built
+Outside the k3s cluster the service runs from source, a locally built
 binary ([Quickstart](/docs/overview/quickstart)) or `helm install` of the
 chart. The rest of this page describes the process behaviour any deployment
 must respect.
@@ -308,19 +308,25 @@ the projector's group lag on the analytics topic before acting.
 
 ## Housekeeping
 
-There is **no sweeper** on `develop`. Three tables only grow:
+`cmd/api` runs ONE sweeper: the idempotency-key retention purge (ADR 0016,
+addendum 2026-11-22) — one pass at start, then hourly, in statements of at
+most 500 rows (`FOR UPDATE SKIP LOCKED`, never a row a request holds). A
+stored answer lives for 24 hours; past the window the key is claimed by the
+next request under it and the row deleted by the purge, so
+`idempotency_keys` no longer needs a manual cleanup. Two tables still only
+grow:
 
 | Table | Grows with | Safe cleanup |
 | --- | --- | --- |
 | `outbox_events` | every plan decision | rows with `published_at IS NOT NULL` are never read again: `DELETE FROM outbox_events WHERE published_at < now() - interval '7 days';` |
-| `idempotency_keys` | every POST | `idx_idempotency_keys_created_at` exists for this: `DELETE FROM idempotency_keys WHERE created_at < now() - interval '1 day';` (a client retrying with an older key then gets a fresh plan) |
+| `idempotency_keys` | every POST | **automatic**: the hourly purge in `cmd/api` (`main_purge.go`) deletes rows older than 24 h; a client retrying with an older key gets a fresh plan (the claim re-executes it) |
 | `processed_events` | every consumed event | only delete claims older than the topic's retention; a younger claim protects against a redelivery |
 
 `slot_plans` keeps every plan by design (the audit trail of decisions). In
 the analytical database `analytics_processed_events` and `slot_plan_facts`
 also only grow (one claim row per event, one fact row per plan). There is
-no retention job; both are safe to drop together and rebuild from the topic
-(above).
+no retention job for them; both are safe to drop together and rebuild from
+the topic (above).
 
 ## Scaling
 

@@ -15,7 +15,7 @@ read side, ADR 0006, and the real-only runtime, ADR 0011).
 ```mermaid
 flowchart TB
     arch["Architecture fitness: internal/architecture (24 tests, arch-go + AST)"]
-    mut["Mutation: gremlins on internal/domain/slotplan and internal/domain/planning (efficacy and mutant coverage at least 99 %)"]
+    mut["Mutation: gremlins on internal/domain/slotplan, packlevel and planning, one run each (efficacy and mutant coverage above 99 %)"]
     bdd["BDD: 10 features, 148 Scenario / Scenario Outline blocks (290 executed), real router + real consumers over in-memory adapters"]
     integ["Integration: 21 files in 10 packages tagged integration, testcontainers Postgres 16 and Kafka"]
     unit["Unit: domain, use cases with fakes, HTTP handlers through httptest, consumers with fake readers"]
@@ -36,7 +36,7 @@ Source: `Makefile`, `.github/workflows/ci.yml`, `features/*.feature`,
 | `make bdd` | `go test ./... -run TestFeatures -v` | nothing | `check-all` |
 | `make arch-test` | `go test ./internal/architecture/... -v` | nothing | `check-all` |
 | `make integration` | `go test -tags=integration ./... -race -count=1` | Docker only | neither |
-| `make mutation` | `gremlins unleash` on `./internal/domain/slotplan`, then `./internal/domain/planning` | gremlins `v0.6.0` | neither |
+| `make mutation` | `gremlins unleash` on each package of `MUTATION_FAST_PKGS`: `./internal/domain/slotplan`, `./internal/domain/packlevel`, `./internal/domain/planning` | gremlins `v0.6.0` | neither |
 | `make mutation-full` | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30` | gremlins | neither |
 | `make lint` | `golangci-lint run ./...` (complexity limits in `.golangci.yml`) | golangci-lint `v2.14.0` | both |
 | `make vuln` | `govulncheck ./...` | govulncheck | neither |
@@ -151,6 +151,21 @@ is 58.0 %.
 `efficacy: 99` and `mutant-coverage: 99` (gremlins fails at or below the
 threshold). Measured on 2026-10-08: `internal/domain/slotplan` 72 killed / 0
 lived, `internal/domain/planning` 46 killed / 0 lived, both 100 %.
+`make mutation` and the `mutation-fast` job run gremlins once per package of
+the Makefile's `MUTATION_FAST_PKGS` (`slotplan`, `packlevel`, `planning`);
+`MUTATION.md` has the current per-package numbers, `packlevel` included.
+
+## Model-based tests
+
+`PBT.md` (section "Model-based coverage") classifies every domain package and
+lists its property tests, following the fleet rule
+`.claude/rules/fleet/property-and-fuzz-testing.md`. The model-based rapid tests
+(`TestSlotPlanLifecycleModelProp`, `TestPackLevelViewModelProp`,
+`TestSlottingServiceModelProp`) each run random command sequences against an
+independent model and check every return, error, event and invariant, with a
+`...Coverage` twin that fails when an action never ran; they are what
+`mutation-fast` measures. `make prop` runs every property test at 1000 checks
+per property (only the packages that import rapid).
 
 ## Architecture fitness tests
 
@@ -184,8 +199,8 @@ AsyncAPI document.
 
 ## Evals
 
-`EVALS.md` records the harness evaluations (`tools/harness_eval.py`,
-`tools/harness_eval2.py`): agent runs against inventory-storage and
+`EVALS.md` records the harness evaluations (run with warehouse-harness-template's
+`tools/harness_eval.py` and `tools/harness_eval2.py`): agent runs against inventory-storage and
 fulfillment-execution comparing guided and unguided agents. They are not
 tests of this service and do not run in CI.
 
@@ -202,7 +217,7 @@ into them, weekly schedule, manual dispatch):
 | `test` | `go build`, `go vet`, then `make coverage` (`go test ./... -race` with the Makefile's coverage scope, domain and application, and the 90 % gate) | blocking |
 | `bdd` | `go test ./... -run TestFeatures -v` | blocking |
 | `integration` | `go test -tags=integration ./... -race -count=1` (testcontainers on the runner's Docker) | blocking |
-| `mutation-fast` | gremlins on `slotplan` and `planning` | blocking |
+| `mutation-fast` | `make mutation`: gremlins on `slotplan`, `packlevel` and `planning`, one run each | blocking |
 | `mutation` | gremlins on `./internal/domain` | skipped (schedule and dispatch only); opens or closes a `harness:red` issue |
 | `drift` | deadcode, `go mod tidy -diff`, coverage-quality report | skipped (schedule and dispatch only), advisory |
 | `api-lint` | Spectral on both specs | blocking |
