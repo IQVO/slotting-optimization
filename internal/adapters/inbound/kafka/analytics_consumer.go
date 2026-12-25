@@ -10,8 +10,10 @@ import (
 
 	ce "github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/slotting-optimization/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/slotting-optimization/internal/adapters/kafka/msgspan"
 	"github.com/claudioed/slotting-optimization/internal/analytics/report"
 )
 
@@ -95,12 +97,12 @@ func NewAnalyticsConsumer(brokers []string, topic, groupID string, projection re
 func (c *AnalyticsConsumer) Run(ctx context.Context) error {
 	loop := consumeLoop{
 		reader: c.Reader,
-		handle: c.HandleMessage,
 		logger: defaultLogger(c.Logger),
 		name:   "analytics consumer",
 		retry:  c.Retry,
 		sleep:  c.sleep,
 	}
+	loop.handle = loop.traced(c.HandleMessage)
 	// No maxAttempts/deadLetter on the loop: a transient failure retries
 	// forever (ADR 0006); the deterministic dead-letter happens inside
 	// HandleMessage, immediately.
@@ -124,6 +126,7 @@ func (c *AnalyticsConsumer) Close() error {
 func (c *AnalyticsConsumer) HandleMessage(ctx context.Context, msg kafkago.Message) error {
 	evt, err := cloudevents.Decode(msg.Value)
 	if err != nil {
+		msgspan.Fail(trace.SpanFromContext(ctx), sanitizeErr(err))
 		c.skipped(ctx, msg, err)
 		return nil
 	}
@@ -153,10 +156,10 @@ func (c *AnalyticsConsumer) HandleMessage(ctx context.Context, msg kafkago.Messa
 func toReportEvent(kind report.Kind, evt ce.Event) (report.Event, error) {
 	var d analyticsData
 	if err := evt.DataAs(&d); err != nil {
-		return report.Event{}, fmt.Errorf("decode %s data: %w", kind, err)
+		return report.Event{}, fmt.Errorf("decode %s data: %w: %s", kind, errBadPayload, decodeFailure[analyticsData](evt))
 	}
 	if d.PlanID != evt.Subject() {
-		return report.Event{}, fmt.Errorf("%s %s: payload plan_id %q does not match subject %q", kind, evt.ID(), d.PlanID, evt.Subject())
+		return report.Event{}, fmt.Errorf("%s: payload plan_id does not match the subject", kind)
 	}
 	e := report.Event{Kind: kind, EventID: evt.ID(), At: evt.Time().UTC(), PlanID: d.PlanID, SiteID: d.SiteID}
 	if kind == report.KindSlotPlanApproved {
@@ -191,6 +194,7 @@ func (c *AnalyticsConsumer) skipped(ctx context.Context, msg kafkago.Message, ca
 func (c *AnalyticsConsumer) deadLetter(ctx context.Context, msg kafkago.Message, cause error) error {
 	defaultLogger(c.Logger).ErrorContext(ctx, "analytics: dead-lettering a message that can never be projected",
 		"error", sanitizeErr(cause), "dlq_topic", c.DLQTopic, "partition", msg.Partition, "offset", msg.Offset)
+	msgspan.Fail(trace.SpanFromContext(ctx), sanitizeErr(cause))
 	if err := publishDeadLetter(ctx, c.DLQ, c.DLQTopic, msg, cause); err != nil {
 		return fmt.Errorf("analytics: publish to dead-letter topic %s: %w", c.DLQTopic, err)
 	}

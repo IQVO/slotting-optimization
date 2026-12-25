@@ -1,13 +1,14 @@
 package main
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/go-chi/chi/v5"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
+
+	"github.com/claudioed/slotting-optimization/internal/adapters/httpobs"
 )
 
 // a2aServiceName labels the a2a binary for logs/spans/metrics, distinct
@@ -27,22 +28,7 @@ const a2aServiceName = "slotting-optimization-a2a"
 // No auth middleware is ever added here (TestNoAuthMiddlewareReintroduced).
 func newRouter(a2aHandler http.Handler, card *a2a.AgentCard) http.Handler {
 	r := chi.NewRouter()
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(a2aServiceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
-	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(a2aServiceName))
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == "/healthz" {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
+	httpobs.UseObservability(r, r, a2aServiceName, slog.Default())
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

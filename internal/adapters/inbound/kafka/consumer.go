@@ -2,14 +2,19 @@ package kafka
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	ce "github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/slotting-optimization/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/slotting-optimization/internal/adapters/kafka/msgspan"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/application/usecases"
 )
 
@@ -81,12 +86,12 @@ func newConsumer(name string, brokers []string, topic, groupID string, handlers 
 func (c *Consumer) Run(ctx context.Context) error {
 	loop := consumeLoop{
 		reader: c.Reader,
-		handle: func(ctx context.Context, msg kafkago.Message) error { return c.HandleMessage(ctx, msg.Value) },
 		logger: defaultLogger(c.Logger),
 		name:   c.Name,
 		retry:  c.Retry,
 		sleep:  c.sleep,
 	}
+	loop.handle = loop.traced(func(ctx context.Context, msg kafkago.Message) error { return c.HandleMessage(ctx, msg.Value) })
 	if c.DLQ != nil {
 		loop.maxAttempts = domainMaxHandlerAttempts
 		loop.deadLetter = func(ctx context.Context, msg kafkago.Message, cause error) error {
@@ -115,6 +120,7 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 	e, err := cloudevents.Decode(value)
 	if err != nil {
 		logger.WarnContext(ctx, "skipping a message that is not a valid CloudEvent", "consumer", c.Name, "topic", c.Topic, "error", sanitizeErr(err))
+		msgspan.Fail(trace.SpanFromContext(ctx), sanitizeErr(err))
 		return nil
 	}
 	handle, ok := c.Handlers[e.Type()]
@@ -125,6 +131,7 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 	if !errors.Is(err, errBadPayload) && !errors.Is(err, usecases.ErrInvalidEvent) {
 		return err
 	}
+	msgspan.Fail(trace.SpanFromContext(ctx), sanitizeErr(err))
 	if c.DeadLetterInvalid && c.DLQ != nil {
 		logger.WarnContext(ctx, "dead-lettering an event that can never be applied", "consumer", c.Name, "type", sanitizeLog(e.Type()), "event_id", sanitizeLog(e.ID()), "error", sanitizeErr(err))
 		return fmt.Errorf("%w: %w", errPoison, err)
@@ -137,9 +144,26 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 func decodeData[T any](e ce.Event) (T, error) {
 	var v T
 	if err := e.DataAs(&v); err != nil {
-		return v, fmt.Errorf("%w: %w", errBadPayload, err)
+		return v, fmt.Errorf("%w: %s", errBadPayload, decodeFailure[T](e))
 	}
 	return v, nil
+}
+
+// decodeFailure describes why e's data does not decode into a T. The SDK's own
+// error quotes the whole payload, so the data is decoded again and only the
+// field and kind are reported.
+func decodeFailure[T any](e ce.Event) string {
+	var v T
+	err := json.Unmarshal(e.Data(), &v)
+	var (
+		syntax *json.SyntaxError
+		typ    *json.UnmarshalTypeError
+		clock  *time.ParseError
+	)
+	if errors.As(err, &syntax) || errors.As(err, &typ) || errors.As(err, &clock) {
+		return errdesc.Describe(err)
+	}
+	return "undecodable data"
 }
 
 // logOutcome records what a consumer use case did.

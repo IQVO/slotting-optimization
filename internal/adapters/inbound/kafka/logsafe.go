@@ -1,9 +1,15 @@
 package kafka
 
 import (
+	"errors"
 	"log/slog"
 	"reflect"
 	"strings"
+
+	"github.com/claudioed/slotting-optimization/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/slotting-optimization/internal/analytics/report"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
+	"github.com/claudioed/slotting-optimization/internal/application/usecases"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
@@ -15,12 +21,21 @@ func sanitizeLog(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
 }
 
-// sanitizeErr is sanitizeLog for an error's text ("" for a nil error).
+// sanitizeErr is the description of an error for logs and spans ("" for nil).
+// Decode, validation and database errors quote payload values, so they are
+// reduced to their kind; the full cause still goes to x-dlq-error.
 func sanitizeErr(err error) string {
-	if err == nil {
-		return ""
+	switch {
+	case errors.Is(err, cloudevents.ErrNotCloudEvent):
+		return "not a CloudEvents 1.0 message"
+	case errors.Is(err, errBadPayload):
+		// Built by decodeFailure: names a field and a kind only.
+		return sanitizeLog(err.Error())
+	case errors.Is(err, usecases.ErrInvalidEvent), errors.Is(err, report.ErrInvalidEvent):
+		return "invalid event values"
+	default:
+		return errdesc.Describe(err)
 	}
-	return sanitizeLog(err.Error())
 }
 
 // sanitizeArgs returns slog key/value args with every string-kinded value, every
