@@ -49,6 +49,7 @@ import (
 	inbounda2a "github.com/claudioed/slotting-optimization/internal/adapters/inbound/a2a"
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/postgres"
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/application/ports"
 	"github.com/claudioed/slotting-optimization/internal/application/usecases"
 	"github.com/claudioed/slotting-optimization/internal/bootretry"
@@ -59,7 +60,7 @@ const shutdownTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("a2a agent exited with error", "error", err)
+		slog.Error("a2a agent exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }
@@ -85,7 +86,7 @@ func run() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := otelShutdown(shutdownCtx); err != nil {
-			logger.Error("telemetry shutdown failed", "error", err)
+			logger.Error("telemetry shutdown failed", "error", errdesc.Describe(err))
 		}
 	}()
 

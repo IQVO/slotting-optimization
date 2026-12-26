@@ -11,6 +11,7 @@ import (
 
 	outboundkafka "github.com/claudioed/slotting-optimization/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/slotting-optimization/internal/adapters/outbound/outbox"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/config"
 )
 
@@ -59,7 +60,7 @@ func startOutboxRelay(store outboxrelay.Store, brokers []string, logger *slog.Lo
 	kafkaSink := outboundkafka.NewRelaySink(brokers)
 	closeSink := func() {
 		if err := kafkaSink.Close(); err != nil {
-			logger.Error("kafka relay sink close failed", "error", err)
+			logger.Error("kafka relay sink close failed", "error", errdesc.Describe(err))
 		}
 	}
 	interval := parseRelayInterval(os.Getenv("OUTBOX_RELAY_INTERVAL"), logger)
@@ -73,7 +74,7 @@ func startOutboxRelay(store outboxrelay.Store, brokers []string, logger *slog.Lo
 		defer closeSink()
 		logger.Info("outbox relay running", "publisher", "kafka", "interval", interval, "max_attempts", maxAttempts, "topic", outboundkafka.Topic)
 		if err := relay.Run(ctx); !errors.Is(err, context.Canceled) {
-			logger.Error("outbox relay stopped", "error", err)
+			logger.Error("outbox relay stopped", "error", errdesc.Describe(err))
 		}
 	}()
 	return w, stop, nil
