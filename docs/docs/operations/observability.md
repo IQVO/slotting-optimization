@@ -11,23 +11,27 @@ sidebar_position: 3
 metrics pushed over OTLP/gRPC, a Prometheus scrape endpoint for runtime
 metrics (`cmd/api` only), and JSON logs on stdout. It defines two business
 counters of its own, `slotting_optimization.relocations.observed` and
-`slotting_optimization.slot_plans.decided`, both emitted by `cmd/api`, and no
-custom tracer. Everything else below comes from the libraries each binary
-installs through the same `telemetry.Setup`.
+`slotting_optimization.slot_plans.decided`, both emitted by `cmd/api`. The
+fleet observability standard is recorded in
+[ADR 0017](/docs/adr/0017-fleet-observability-standard-v2).
 
-| Binary | `service.name` | HTTP spans and `http.server.request.duration` | Custom instruments | Prometheus `/metrics` |
+`OTEL_SERVICE_NAME` (set by the chart for every component) names the service;
+the names below are the built-in defaults.
+
+| Binary | `service.name` | HTTP spans and `http.server.request.duration` | Other spans | Prometheus `/metrics` |
 | --- | --- | --- | --- | --- |
-| `cmd/api` | `slotting-optimization` | yes (`NewRouter`) | the two counters above | yes |
-| `cmd/mcp` | `slotting-optimization-mcp` | yes (`cmd/mcp/router.go`) | none | no |
-| `cmd/slotting-projector` | `slotting-optimization-projector` | no (the admin mux is a plain `http.ServeMux`, uninstrumented) | none: runtime metrics only | no |
-| `cmd/slotting-reports` | `slotting-optimization-reports` | yes (`NewReportsRouter`: `/reports/slot-plan-funnel`, `/reports/freshness`, `/healthz`) | none | no |
+| `cmd/api` | `slotting-optimization` | yes | Postgres, Kafka consume and publish | yes |
+| `cmd/mcp` | `slotting-optimization-mcp` | yes | Postgres, one per tool call | no |
+| `cmd/a2a` | `slotting-optimization-a2a` | yes | Postgres, one per skill run | no |
+| `cmd/slotting-projector` | `slotting-optimization-projector` | no (the admin mux serves only probes) | Postgres, Kafka consume and dead-letter publish | no |
+| `cmd/slotting-reports` | `slotting-optimization-reports` | yes | Postgres | no |
 
 ## Pipeline
 
 ```mermaid
 flowchart LR
     subgraph api["cmd/api"]
-        mw["otelchi middleware (spans + http.server.request.duration)"]
+        mw["HTTP chain (spans, request metrics, request log)"]
         rt["contrib runtime metrics (go.*)"]
         prom["Prometheus registry (Go + process collectors)"]
         log["slog JSON handler"]
@@ -50,7 +54,7 @@ Source: `internal/adapters/outbound/telemetry/telemetry.go`,
 | Exporter | OTLP/gRPC, insecure, to `OTEL_EXPORTER_OTLP_ENDPOINT` (default `localhost:4317`) for traces and metrics | `telemetry.Setup` |
 | Connection | lazy and non-blocking: no Collector means spans and metrics are dropped, the service still starts | `telemetry.Setup` |
 | Metric push interval | 30 s (`metricExportInterval`) | `telemetry.go` |
-| Propagation | W3C `traceparent` and `baggage` on HTTP. Through Kafka: the request span's `traceparent` (and `tracestate` / `baggage` when present) is stored in `outbox_events.headers` at insert and sent as Kafka headers by the relay ([ADR 0009](/docs/adr/0009-trace-context-crosses-the-outbox)); a consumer that extracts it continues the producing request's trace. This service's own consumers open no spans, so they do not extract | `telemetry.go`, `outbound/postgres/outbox_repository.go` (`traceHeaders`), `outbound/kafka/relay_sink.go` |
+| Propagation | W3C `traceparent` and `baggage` on HTTP. Through Kafka: the request span's `traceparent` (and `tracestate` / `baggage` when present) is stored in `outbox_events.headers` at insert and sent as Kafka headers by the relay ([ADR 0009](/docs/adr/0009-trace-context-crosses-the-outbox)); a consumer that extracts it continues the producing request's trace. The relay opens one producer span per message and this service's consumers continue the trace with a consumer span | `telemetry.go`, `outbound/postgres/outbox_repository.go` (`traceHeaders`), `outbound/kafka/relay_sink.go` |
 | Resource | `service.name=slotting-optimization`, `service.version=$SERVICE_VERSION` (default `dev`), `deployment.environment.name=$ENVIRONMENT` (default `local`) plus the SDK defaults | `telemetry.newResource` |
 | Shutdown | providers flushed with a 5 s budget after everything else stopped | `cmd/api/main.go` (`setupTelemetry`) |
 
@@ -88,19 +92,26 @@ the database and the broker for those (queries below), the reports binary's
 
 ## Traces
 
-| Span | Kind | Attributes | Source |
-| --- | --- | --- | --- |
-| one per HTTP request, named after the chi route pattern (`/slot-plans`, `/slot-plans/{planId}/approvals`, `/forward-slots`, `/sku-velocity`, `/healthz`, ...) | server | `http.route`, `http.status_code` and the otelchi request attributes | `otelchi.Middleware(DefaultServiceName, otelchi.WithChiRoutes(r))` in `server.go` |
+| Span | Kind | Source |
+| --- | --- | --- |
+| one per HTTP request, named after the chi route pattern; `/healthz` and `/readyz` excluded | server | `internal/adapters/httpobs` |
+| `kafka.consume <topic>`, one per handling attempt | consumer | `internal/adapters/kafka/msgspan` |
+| `kafka.publish <topic>`, one per relayed or dead-lettered message | producer | `internal/adapters/kafka/msgspan` |
+| Postgres queries and pool acquisition (statement text, never argument values or error messages) | client | `internal/adapters/outbound/pgtracing` |
+| `mcp.tool <name>` (`unknown` for an unregistered name) | internal | `inbound/mcp/tracing.go` |
+| `a2a.skill <name>` (`unknown` for an unadvertised id) | internal | `inbound/a2a/skills.go` |
 
-There are no child spans: Postgres calls, the planner, the consumers and the
-relay are not instrumented. A consumed message or a relay pass never has a
-span.
+Pool statistics are reported as metrics by `otelpgx.RecordStats`.
 
 ## Logs
 
 JSON lines from `log/slog` on stdout (`LOG_LEVEL`, default `info`). Fields
 are the slog defaults `time`, `level`, `msg` plus the per-message keys below.
-Trace ids are not injected into log lines.
+A line written with a context that carries a span also has `trace_id` and
+`span_id`. Every HTTP request except the probes writes one `http request` line
+(`method`, `route` or `unmatched`, `status`, `bytes`, `duration_ms`,
+`request_id`). The `error` field never quotes a payload: database errors show
+their SQLSTATE and decode errors the field and kind.
 
 | Message | Level | Fields | Emitted by |
 | --- | --- | --- | --- |
@@ -136,7 +147,7 @@ Trace ids are not injected into log lines.
 | `report query failed` | ERROR | `error`, `path` (the `500 report-store-error` answer never echoes it) | `inbound/http/reports_handler.go` |
 | `slotting-reports exited with error` | ERROR | `error` | `cmd/slotting-reports/main.go` (exit code 1) |
 
-A 4xx answer is not logged; it is visible in the span status and in the
+A 4xx answer has only its request log line; the detail is in the
 RFC 7807 body (`type`, `title`, `status`, `detail`, `instance`).
 
 ## Dashboards and alerts

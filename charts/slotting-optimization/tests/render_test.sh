@@ -303,6 +303,17 @@ if grep -Eq 'name: (DATABASE_URL|KAFKA_BROKERS)$' <<<"$frontend_dep"; then
   fail "the frontend Deployment must not get database/Kafka env (it serves static bytes)"
 fi
 
+# Observability standard v2: every component is rendered with its own
+# OTEL_SERVICE_NAME, plus the version and the collector endpoint.
+for pair in deployment: mcp-deployment:-mcp a2a-deployment:-a2a projector-deployment:-projector reports-deployment:-reports; do
+  out="$(helm template "$release" "$chart_dir" "${everything[@]}" --set agents.colocate=false --show-only "templates/${pair%%:*}.yaml")"
+  grep -A1 'name: OTEL_SERVICE_NAME' <<<"$out" | grep -q "value: \"slotting-optimization${pair#*:}\"" \
+    || fail "${pair%%:*}: OTEL_SERVICE_NAME missing or wrong"
+  for var in SERVICE_VERSION ENVIRONMENT OTEL_EXPORTER_OTLP_ENDPOINT; do
+    grep -q "name: $var\$" <<<"$out" || fail "${pair%%:*}: $var is not rendered"
+  done
+done
+
 # ALL optional components render TOGETHER (ct lint's values file): api + mcp + a2a +
 # projector + reports + frontend, and no route in this chart targets the
 # frontend.

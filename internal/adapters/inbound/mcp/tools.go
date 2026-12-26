@@ -256,7 +256,7 @@ func velocityItem(v planning.SkuVelocity) skuVelocityItemView {
 func (d Deps) getSlotPlan(ctx context.Context, in planIDInput) (slotPlanView, error) {
 	v, err := d.GetPlan.View(ctx, in.PlanID)
 	if err != nil {
-		return slotPlanView{}, mapError(err)
+		return slotPlanView{}, mapError(ctx, err)
 	}
 	return toSlotPlanView(v), nil
 }
@@ -264,7 +264,7 @@ func (d Deps) getSlotPlan(ctx context.Context, in planIDInput) (slotPlanView, er
 func (d Deps) listSlotPlans(ctx context.Context, in listPlansInput) (slotPlanPageView, error) {
 	page, err := d.ListPlans.Handle(ctx, usecases.ListPlansQuery{Limit: in.Limit, Cursor: in.Cursor, SiteID: in.SiteID, State: in.State})
 	if err != nil {
-		return slotPlanPageView{}, mapError(err)
+		return slotPlanPageView{}, mapError(ctx, err)
 	}
 	return toSlotPlanPage(page), nil
 }
@@ -272,7 +272,7 @@ func (d Deps) listSlotPlans(ctx context.Context, in listPlansInput) (slotPlanPag
 func (d Deps) getForwardSlots(ctx context.Context, in forwardSlotsInput) (forwardSlotsView, error) {
 	m, err := d.ListForwardSlots.Handle(ctx, in.SiteID)
 	if err != nil {
-		return forwardSlotsView{}, mapError(err)
+		return forwardSlotsView{}, mapError(ctx, err)
 	}
 	return toForwardSlots(m), nil
 }
@@ -280,7 +280,7 @@ func (d Deps) getForwardSlots(ctx context.Context, in forwardSlotsInput) (forwar
 func (d Deps) getSkuVelocity(ctx context.Context, in skuVelocityInput) (skuVelocityView, error) {
 	r, err := d.ListSkuVelocity.Handle(ctx, usecases.SkuVelocityQuery{SiteID: in.SiteID, Limit: in.Limit, WindowDays: in.WindowDays})
 	if err != nil {
-		return skuVelocityView{}, mapError(err)
+		return skuVelocityView{}, mapError(ctx, err)
 	}
 	return toSkuVelocity(r), nil
 }

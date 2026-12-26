@@ -49,6 +49,7 @@ import (
 
 	inboundhttp "github.com/claudioed/slotting-optimization/internal/adapters/inbound/http"
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/config"
 )
 
@@ -61,7 +62,7 @@ const workerDrainTimeout = 10 * time.Second
 
 func main() {
 	if err := run(context.Background()); err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }
@@ -227,7 +228,7 @@ func setupTelemetry(logger *slog.Logger, srv config.Server) (func(), error) {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := otelShutdown(shutdownCtx); err != nil {
-			logger.Error("telemetry shutdown failed", "error", err)
+			logger.Error("telemetry shutdown failed", "error", errdesc.Describe(err))
 		}
 	}, nil
 }
@@ -246,5 +247,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

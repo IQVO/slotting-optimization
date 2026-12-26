@@ -5,24 +5,20 @@
 package http
 
 import (
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/cors"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 
+	"github.com/claudioed/slotting-optimization/internal/adapters/httpobs"
 	"github.com/claudioed/slotting-optimization/internal/application/usecases"
 )
 
 // DefaultServiceName labels this service for telemetry.
 const DefaultServiceName = "slotting-optimization"
-
-// healthzPath is the kubelet liveness probe path; it stays excluded from
-// otelchi spans and the otelchimetric RED histogram (probe noise).
-const healthzPath = "/healthz"
 
 // defaultCORSAllowedOrigins is the local-dev default for
 // CORS_ALLOWED_ORIGINS (comma-separated).
@@ -52,26 +48,11 @@ type Server struct {
 }
 
 // NewRouter builds the chi router for every endpoint in
-// .claude/rules/rest-api.md. otelchi runs first so every handler runs inside
-// a span labelled with the route pattern (e.g. "/slot-plans/{planId}").
+// .claude/rules/rest-api.md. The fleet observability chain runs first so every
+// handler runs inside a span labelled with the route pattern (e.g. "/slot-plans/{planId}").
 func NewRouter(s *Server) http.Handler {
 	r := chi.NewRouter()
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(DefaultServiceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
-	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(DefaultServiceName))
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == healthzPath {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
+	httpobs.UseObservability(r, r, DefaultServiceName, slog.Default())
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   corsAllowedOrigins(),
 		AllowedMethods:   []string{http.MethodGet, http.MethodPost},

@@ -42,6 +42,7 @@ import (
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/analyticsstore"
 	outboundkafka "github.com/claudioed/slotting-optimization/internal/adapters/outbound/kafka"
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/bootretry"
 )
 
@@ -104,7 +105,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("slotting-projector exited with error", "error", err)
+		slog.Error("slotting-projector exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }
@@ -133,7 +134,7 @@ func run() error {
 		analyticsstore.NewProjection(pool), logger)
 	defer func() {
 		if err := consumer.Close(); err != nil {
-			logger.Error("closing the analytics consumer failed", "error", err)
+			logger.Error("closing the analytics consumer failed", "error", errdesc.Describe(err))
 		}
 	}()
 
@@ -181,7 +182,7 @@ func run() error {
 		// Cancellation is the expected end; anything else deserves a line
 		// in the log even though the process is exiting anyway.
 		if err != nil && !errors.Is(err, context.Canceled) {
-			logger.Warn("analytics consumer returned an error at shutdown", "error", err)
+			logger.Warn("analytics consumer returned an error at shutdown", "error", errdesc.Describe(err))
 		}
 	case <-ctx.Done():
 		logger.Warn("analytics consumer did not stop before the shutdown deadline")
@@ -252,7 +253,7 @@ func flushTelemetry(logger *slog.Logger, shutdown func(context.Context) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := shutdown(ctx); err != nil {
-		logger.Error("telemetry shutdown failed", "error", err)
+		logger.Error("telemetry shutdown failed", "error", errdesc.Describe(err))
 	}
 }
 
@@ -275,5 +276,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

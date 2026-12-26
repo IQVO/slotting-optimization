@@ -43,6 +43,7 @@ import (
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/clock"
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/postgres"
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/application/ports"
 	"github.com/claudioed/slotting-optimization/internal/application/usecases"
 	"github.com/claudioed/slotting-optimization/internal/bootretry"
@@ -53,7 +54,7 @@ const shutdownTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", err)
+		slog.Error("mcp server exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }
@@ -79,7 +80,7 @@ func run() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := otelShutdown(shutdownCtx); err != nil {
-			logger.Error("telemetry shutdown failed", "error", err)
+			logger.Error("telemetry shutdown failed", "error", errdesc.Describe(err))
 		}
 	}()
 
@@ -204,7 +205,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

@@ -6,7 +6,10 @@ import (
 	"time"
 
 	segmentio "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
 
+	"github.com/claudioed/slotting-optimization/internal/adapters/kafka/msgspan"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/application/outbox"
 )
 
@@ -56,19 +59,30 @@ func (s *RelaySink) Send(ctx context.Context, msgs ...outbox.Message) error {
 	if len(msgs) == 0 {
 		return nil
 	}
-	out := make([]segmentio.Message, len(msgs))
 	for i, m := range msgs {
 		if m.Topic == "" {
 			return fmt.Errorf("kafka relay sink: message %d (%s) has no topic", i, m.EventType)
 		}
+	}
+	out := make([]segmentio.Message, len(msgs))
+	spans := make([]trace.Span, len(msgs))
+	for i, m := range msgs {
 		headers := make([]segmentio.Header, len(m.Headers))
 		for j, h := range m.Headers {
 			headers[j] = segmentio.Header{Key: h.Key, Value: []byte(h.Value)}
 		}
+		_, spans[i], headers = msgspan.Publish(ctx, m.Topic, headers)
 		out[i] = segmentio.Message{Topic: m.Topic, Key: m.Key, Value: m.Value, Headers: headers}
 	}
-	if err := s.writer.WriteMessages(ctx, out...); err != nil {
-		return fmt.Errorf("kafka relay sink: write %d message(s): %w", len(out), err)
+	err := s.writer.WriteMessages(ctx, out...)
+	for _, span := range spans {
+		if err != nil {
+			msgspan.Fail(span, errdesc.Describe(err))
+		}
+		span.End()
+	}
+	if err != nil {
+		return msgspan.WithSpan(fmt.Errorf("kafka relay sink: write %d message(s): %w", len(out), err), spans[0])
 	}
 	return nil
 }

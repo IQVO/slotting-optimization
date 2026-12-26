@@ -37,7 +37,7 @@ func (d Deps) registerResources(server *mcp.Server) {
 		}
 		m, err := d.ListForwardSlots.Handle(ctx, siteID)
 		if err != nil {
-			return nil, mapError(err)
+			return nil, mapError(ctx, err)
 		}
 		return resourceResult(req.Params.URI, toForwardSlots(m))
 	})

@@ -97,16 +97,17 @@ func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 	}
 
 	msg := kafkatest.ReadN(t, topic, 1, 60*time.Second)[0]
-	if got := msg.Headers["traceparent"]; got != wantTraceparent {
-		t.Fatalf("Kafka traceparent = %q, want %q (headers %v)", got, wantTraceparent, msg.Headers)
+	// The message names the relay's producer span, in the request's trace.
+	if got := msg.Headers["traceparent"]; got == wantTraceparent {
+		t.Fatalf("Kafka traceparent = %q, want the producer span, not the request span (headers %v)", got, msg.Headers)
 	}
 	if msg.Headers["content-type"] != cloudevents.MediaType {
 		t.Fatalf("content-type header lost on the outbox path: %v", msg.Headers)
 	}
 	consumerCtx := otel.GetTextMapPropagator().Extract(context.Background(), propagation.MapCarrier(msg.Headers))
 	parent := trace.SpanContextFromContext(consumerCtx)
-	if parent.TraceID() != want.TraceID() || parent.SpanID() != want.SpanID() || !parent.IsRemote() {
-		t.Fatalf("consumer would parent on %s/%s (remote=%v), want the request span %s/%s",
+	if parent.TraceID() != want.TraceID() || parent.SpanID() == want.SpanID() || !parent.IsRemote() {
+		t.Fatalf("consumer would parent on %s/%s (remote=%v), want a child of the request span %s/%s",
 			parent.TraceID(), parent.SpanID(), parent.IsRemote(), want.TraceID(), want.SpanID())
 	}
 }
