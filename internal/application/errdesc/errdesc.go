@@ -35,6 +35,6 @@ func Describe(err error) string {
 	case errors.As(err, &clock):
 		return "invalid time value"
 	default:
-		return crlf.Replace(err.Error())
+		return crlf.Replace(scrub(err.Error(), err))
 	}
 }

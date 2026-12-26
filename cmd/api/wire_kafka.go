@@ -7,6 +7,7 @@ import (
 
 	inboundkafka "github.com/claudioed/slotting-optimization/internal/adapters/inbound/kafka"
 	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
 	"github.com/claudioed/slotting-optimization/internal/application/ports"
 	"github.com/claudioed/slotting-optimization/internal/application/usecases"
 	"github.com/claudioed/slotting-optimization/internal/config"
@@ -99,7 +100,7 @@ func startConsumers(ad adapters, rt config.Runtime, logger *slog.Logger) ([]*wor
 			defer close(w.done)
 			logger.Info("consumer running", "consumer", consumer.Name, "topic", consumer.Topic, "group_id", group, "brokers", rt.Brokers)
 			if err := consumer.Run(ctx); !errors.Is(err, context.Canceled) {
-				logger.Error("consumer stopped", "consumer", consumer.Name, "error", err)
+				logger.Error("consumer stopped", "consumer", consumer.Name, "error", errdesc.Describe(err))
 			}
 		}()
 	}
