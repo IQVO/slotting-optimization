@@ -6,9 +6,14 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/exaring/otelpgx"
+
+	"github.com/claudioed/slotting-optimization/internal/adapters/outbound/pgtracing"
 )
 
 // MaxConns is this adapter's per-process connection ceiling.
@@ -31,6 +36,15 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		_, err := conn.Exec(ctx, "SET statement_timeout = '"+StatementTimeout+"'")
 		return err
 	}
+	config.ConnConfig.Tracer = pgtracing.NewTracer()
 
-	return pgxpool.NewWithConfig(ctx, config)
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("postgres: record pool stats: %w", err)
+	}
+	return pool, nil
 }

@@ -232,6 +232,9 @@ kafka:
 otel:
   enabled: true
   endpoint: "otel-collector.observability.svc.cluster.local:4317"
+  # OTEL_SERVICE_NAME of the api; the other components append their suffix
+  # (-mcp, -a2a, -projector, -reports).
+  serviceName: "slotting-optimization"
 
 # Extra env vars appended to the api container as a raw list. The chart
 # refuses EVENT_PUBLISHER other than "kafka" and any *_MODE variable here

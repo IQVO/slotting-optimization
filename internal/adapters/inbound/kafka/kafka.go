@@ -25,6 +25,9 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/claudioed/slotting-optimization/internal/adapters/kafka/msgspan"
 )
 
 // Reader is the subset of *kafkago.Reader a consumer needs, so unit tests
@@ -141,6 +144,32 @@ type consumeLoop struct {
 	// AnalyticsConsumer still does today.
 	maxAttempts int
 	deadLetter  func(ctx context.Context, msg kafkago.Message, cause error) error
+
+	// span is the context of the last consumer span of the current message,
+	// so the loop's own log lines and dead-letter publish join its trace.
+	span trace.SpanContext
+}
+
+// traced runs each handling attempt inside its own consumer span.
+func (l *consumeLoop) traced(handle func(context.Context, kafkago.Message) error) func(context.Context, kafkago.Message) error {
+	return func(ctx context.Context, msg kafkago.Message) error {
+		ctx, span := msgspan.Consume(ctx, msg)
+		defer span.End()
+		l.span = span.SpanContext()
+		err := handle(ctx, msg)
+		if err != nil {
+			msgspan.Fail(span, sanitizeErr(err))
+		}
+		return err
+	}
+}
+
+// traceCtx returns ctx carrying the current message's consumer span context.
+func (l *consumeLoop) traceCtx(ctx context.Context) context.Context {
+	if !l.span.IsValid() {
+		return ctx
+	}
+	return trace.ContextWithSpanContext(ctx, l.span)
 }
 
 // run fetches one message at a time and does not fetch the next until the
@@ -157,6 +186,7 @@ func (l *consumeLoop) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		l.span = trace.SpanContext{}
 		if err := l.handleWithDeadLetter(ctx, policy, sleep, msg); err != nil {
 			return err
 		}
@@ -193,20 +223,20 @@ func (l *consumeLoop) handleWithDeadLetter(ctx context.Context, p RetryPolicy, s
 			return ctx.Err()
 		}
 		if errors.Is(err, errPoison) {
-			l.logger.ErrorContext(ctx, l.name+" message can never be applied; dead-lettering it without retry",
+			l.logger.ErrorContext(l.traceCtx(ctx), l.name+" message can never be applied; dead-lettering it without retry",
 				"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset)
 			return l.retryUntilOK(ctx, p, sleep, "dead-letter publish", msg, func() error {
-				return l.deadLetter(ctx, msg, err)
+				return l.deadLetter(l.traceCtx(ctx), msg, err)
 			})
 		}
 		if attempt == l.maxAttempts {
-			l.logger.ErrorContext(ctx, l.name+" handling failed after the maximum attempts; dead-lettering the message",
+			l.logger.ErrorContext(l.traceCtx(ctx), l.name+" handling failed after the maximum attempts; dead-lettering the message",
 				"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset, "attempts", attempt)
 			return l.retryUntilOK(ctx, p, sleep, "dead-letter publish", msg, func() error {
-				return l.deadLetter(ctx, msg, err)
+				return l.deadLetter(l.traceCtx(ctx), msg, err)
 			})
 		}
-		l.logger.ErrorContext(ctx, l.name+" handling failed; retrying the same message",
+		l.logger.ErrorContext(l.traceCtx(ctx), l.name+" handling failed; retrying the same message",
 			"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset,
 			"attempt", attempt, "max_attempts", l.maxAttempts, "retry_in", delay)
 		if serr := sleep(ctx, delay); serr != nil {
@@ -232,7 +262,7 @@ func (l *consumeLoop) retryUntilOK(ctx context.Context, p RetryPolicy, sleep sle
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		l.logger.ErrorContext(ctx, l.name+" "+what+" failed; retrying the same message",
+		l.logger.ErrorContext(l.traceCtx(ctx), l.name+" "+what+" failed; retrying the same message",
 			"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset,
 			"attempt", attempt, "retry_in", delay)
 		if err := sleep(ctx, delay); err != nil {

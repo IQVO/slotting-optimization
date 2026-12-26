@@ -1,6 +1,7 @@
 package a2a
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -81,13 +82,13 @@ var catalogue = []struct {
 // outcomes and are answered as problems; anything unrecognised is an internal
 // failure, still answered as a problem (status 500) with a generic detail so
 // infrastructure text (DSNs, SQL) never reaches the calling agent.
-func problemFromUseCase(err error) *problem {
+func problemFromUseCase(ctx context.Context, err error) *problem {
 	for _, entry := range catalogue {
 		if errors.Is(err, entry.err) {
 			return &problem{Type: problemTypeBase + entry.slug, Title: entry.title, Detail: err.Error(), Status: entry.status}
 		}
 	}
-	slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "a2a skill failed", "error", describeErr(err))
 	return &problem{Type: problemTypeBase + "internal-error", Title: "Internal server error", Detail: "the skill failed; see server logs (trace id in the response metadata)", Status: http.StatusInternalServerError}
 }
 

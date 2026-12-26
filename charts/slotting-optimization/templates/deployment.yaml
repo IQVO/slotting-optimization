@@ -142,6 +142,8 @@ spec:
             {{- end }}
             - name: ENVIRONMENT
               value: {{ .Values.environment | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Values.otel.serviceName | quote }}
             - name: SERVICE_VERSION
               value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
             {{- if .Values.otel.enabled }}

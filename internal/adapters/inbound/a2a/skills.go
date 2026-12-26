@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/slotting-optimization/internal/application/usecases"
 )
@@ -56,20 +57,38 @@ type slotPlanReviewArgs struct {
 // skill run is exactly one request mapped to one answer (ADR 0013).
 func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Event {
 	req, prob := parseSkillRequest(ec)
+	name := spanSkillName(req.Skill)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+name)
+	defer span.End()
+	span.SetAttributes(attribute.String("a2a.skill", name))
 	if prob != nil {
+		failSpan(span, prob)
 		return reply(ec, envelope{Problem: prob}, prob.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
-	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
-
 	res, prob := run(ctx, deps, req)
 	if prob != nil {
-		span.SetStatus(codes.Error, prob.Detail)
+		failSpan(span, prob)
 		return reply(ec, envelope{Skill: req.Skill, Problem: prob}, prob.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: &res.dto}, res.summary)
+}
+
+// spanSkillName keeps the span name's cardinality bounded: the skill id is
+// chosen by the caller, so anything not advertised is reported as "unknown".
+func spanSkillName(skill string) string {
+	switch skill {
+	case skillForwardSlotMap, skillSlotPlanReview:
+		return skill
+	default:
+		return "unknown"
+	}
+}
+
+// failSpan records the problem's fixed title; its detail can quote caller input.
+func failSpan(span trace.Span, p *problem) {
+	span.RecordError(errors.New(p.Title))
+	span.SetStatus(codes.Error, p.Title)
 }
 
 // run dispatches one validated request to its skill.
@@ -154,7 +173,7 @@ func (d Deps) forwardSlotMap(ctx context.Context, rawArgs json.RawMessage) (resu
 	}
 	m, err := d.ListForwardSlots.Handle(ctx, args.SiteID)
 	if err != nil {
-		return result{}, problemFromUseCase(err)
+		return result{}, problemFromUseCase(ctx, err)
 	}
 	dto, summary := toForwardSlotMap(m)
 	return result{dto: skillDTO{ForwardSlotMap: &dto}, summary: summary}, nil
@@ -182,7 +201,7 @@ func (d Deps) slotPlanReview(ctx context.Context, rawArgs json.RawMessage) (resu
 	}
 	view, err := d.GetPlan.View(ctx, planID)
 	if err != nil {
-		return result{}, problemFromUseCase(err)
+		return result{}, problemFromUseCase(ctx, err)
 	}
 	dto, summary := toSlotPlan(view)
 	return result{dto: skillDTO{SlotPlan: &dto}, summary: summary}, nil
@@ -193,7 +212,7 @@ func (d Deps) slotPlanReview(ctx context.Context, rawArgs json.RawMessage) (resu
 func (d Deps) latestPlanID(ctx context.Context, args slotPlanReviewArgs) (string, *problem) {
 	page, err := d.ListPlans.Handle(ctx, usecases.ListPlansQuery{Limit: 1, SiteID: args.SiteID, State: args.State})
 	if err != nil {
-		return "", problemFromUseCase(err)
+		return "", problemFromUseCase(ctx, err)
 	}
 	if len(page.Items) == 0 {
 		return "", problemNoMatch()

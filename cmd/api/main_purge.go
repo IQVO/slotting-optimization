@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/slotting-optimization/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/slotting-optimization/internal/adapters/inbound/http"
 )
 
@@ -54,7 +56,7 @@ func purgeOnce(ctx context.Context, purge purgeBatch, logger *slog.Logger) int {
 		n, err := purge(ctx, inboundhttp.IdempotencyPurgeBatch)
 		if err != nil {
 			if ctx.Err() == nil {
-				logger.ErrorContext(ctx, "idempotency purge failed", "error", err, "purged", total)
+				logger.ErrorContext(ctx, "idempotency purge failed", "error", errdesc.Describe(err), "purged", total)
 			}
 			break
 		}
